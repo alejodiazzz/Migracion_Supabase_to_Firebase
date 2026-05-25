@@ -1,0 +1,39 @@
+version: '3.8'
+
+services:
+  # Local Firebase Emulator Suite for isolated testing
+  firebase-emulator:
+    image: mtlynch/firebase-emulator-suite:latest
+    container_name: firebase_emulator_migration
+    ports:
+      - "4000:4000" # Emulator Suite UI
+      - "8080:8080" # Firestore Emulator
+      - "9099:9099" # Auth Emulator
+      - "9199:9199" # Storage Emulator
+    environment:
+      - FIREBASE_PROJECT=proyectofinale1-36080
+    volumes:
+      - emulator_data:/app/data
+    restart: unless-stopped
+
+  # The migration tool runner container (Optional, to run CLI inside Docker)
+  migration-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: migration_runner
+    depends_on:
+      - firebase-emulator
+    volumes:
+      - ./.env:/app/.env
+      - ../firebase-service.json:/app/firebase-service.json
+      - ./migration_checkpoint.json:/app/migration_checkpoint.json
+    environment:
+      - NODE_ENV=development
+      # Instruct Firebase Admin SDK to connect to the local emulator rather than production
+      - FIRESTORE_EMULATOR_HOST=firebase-emulator:8080
+      - FIREBASE_AUTH_EMULATOR_HOST=firebase-emulator:9099
+      - FIREBASE_STORAGE_EMULATOR_HOST=firebase-emulator:9199
+
+volumes:
+  emulator_data:

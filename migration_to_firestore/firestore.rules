@@ -1,0 +1,68 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper: Check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Helper: Check if authenticated user matches the assistant document
+    function isOwner(assistantId) {
+      return isAuthenticated() && (
+        request.auth.uid == assistantId || 
+        request.auth.token.email == get(/databases/$(database)/documents/asistentes/$(assistantId)).data.email
+      );
+    }
+
+    // Helper: Check if user is Admin
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.admin == true || 
+        request.auth.token.role == 'admin'
+      );
+    }
+
+    // --- Colección: Asistentes ---
+    match /asistentes/{assistantId} {
+      allow read, write: if isAdmin() || isOwner(assistantId);
+      
+      // Subcolección: Registros de eventos
+      match /registros/{registroId} {
+        allow read, write: if isAdmin() || isOwner(assistantId);
+      }
+      
+      // Subcolección: Compras / Ventas
+      match /compras/{compraId} {
+        allow read, write: if isAdmin() || isOwner(assistantId);
+      }
+    }
+
+    // --- Colección: Eventos ---
+    match /eventos/{eventId} {
+      // Anyone can view published events; admins can manage all
+      allow read: if resource.data.estado == 'publicado' || isAdmin();
+      allow write: if isAdmin();
+
+      // Subcolección: Comentarios
+      match /comentarios/{comentarioId} {
+        allow read: if true; // Public reading of comments
+        // Only authenticated users can write their own comments
+        allow create: if isAuthenticated() && request.resource.data.id_asistente == request.auth.uid;
+        allow update, delete: if isAdmin() || (isAuthenticated() && resource.data.id_asistente == request.auth.uid);
+      }
+    }
+
+    // --- Colección: Conferencistas ---
+    match /conferencistas/{speakerId} {
+      allow read: if true; // Public profiles
+      allow write: if isAdmin();
+    }
+
+    // --- Colección: Promociones Globales ---
+    match /promociones_globales/{promoId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}

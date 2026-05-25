@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+
+# Environment & secrets — NEVER commit these
+.env
+.env.local
+.env.production
+firebase-service.json
+supabase-service.json
+*-service.json
+
+# Migration runtime files
+migration_checkpoint.json
+
+# Logs
+*.log
+logs/
+
+# TypeScript cache
+*.tsbuildinfo
+
+# Jest coverage
+coverage/
+
+# OS files
+.DS_Store
+Thumbs.db

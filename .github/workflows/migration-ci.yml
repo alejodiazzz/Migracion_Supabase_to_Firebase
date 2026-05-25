@@ -1,0 +1,147 @@
+name: Migration Pipeline CI/CD
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master]
+
+defaults:
+  run:
+    working-directory: migration_to_firestore
+
+jobs:
+  # ─────────────────────────────────────────────
+  # JOB 1: Quality Gate (lint + type-check + unit tests)
+  # ─────────────────────────────────────────────
+  quality-gate:
+    name: Quality Gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📦 Checkout Code
+        uses: actions/checkout@v4
+
+      - name: 🟢 Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: migration_to_firestore/package-lock.json
+
+      - name: 📥 Install Dependencies
+        run: npm ci
+
+      - name: 🔍 TypeScript Type Check
+        run: npx tsc --noEmit
+
+      - name: 🧪 Run Unit Tests with Coverage
+        run: npm test -- --coverage --coverageReporters=text --coverageReporters=lcov
+        env:
+          # Provide mock env vars so env.ts parses without real credentials
+          SUPABASE_DB_HOST: localhost
+          SUPABASE_DB_PORT: '5432'
+          SUPABASE_DB_USER: test_user
+          SUPABASE_DB_PASSWORD: test_pass
+          SUPABASE_DB_NAME: postgres
+          SUPABASE_PROJECT_URL: https://test.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: test_service_role_key
+          FIREBASE_PROJECT_ID: test-project
+          FIREBASE_CLIENT_EMAIL: test@test-project.iam.gserviceaccount.com
+          FIREBASE_PRIVATE_KEY: "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA0Z3VS5JJcds3xHn/ygWep4PAtExkG3qWmBhJF2EQYZBaO88F\n-----END RSA PRIVATE KEY-----"
+          BATCH_SIZE: '100'
+          CONCURRENCY_LIMIT: '5'
+          LOG_LEVEL: error
+          CHECKPOINT_PATH: './migration_checkpoint.json'
+          MIGRATION_RESUME: 'true'
+
+      - name: 📊 Upload Coverage Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: migration_to_firestore/coverage/
+          retention-days: 7
+
+  # ─────────────────────────────────────────────
+  # JOB 2: Build Validation
+  # ─────────────────────────────────────────────
+  build:
+    name: Build Validation
+    runs-on: ubuntu-latest
+    needs: quality-gate
+
+    steps:
+      - name: 📦 Checkout Code
+        uses: actions/checkout@v4
+
+      - name: 🟢 Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: migration_to_firestore/package-lock.json
+
+      - name: 📥 Install Dependencies
+        run: npm ci
+
+      - name: 🏗️ Build TypeScript
+        run: npm run build
+
+      - name: 📤 Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-build
+          path: migration_to_firestore/dist/
+          retention-days: 7
+
+  # ─────────────────────────────────────────────
+  # JOB 3: Docker Build Validation
+  # ─────────────────────────────────────────────
+  docker-build:
+    name: Docker Image Build
+    runs-on: ubuntu-latest
+    needs: build
+
+    steps:
+      - name: 📦 Checkout Code
+        uses: actions/checkout@v4
+
+      - name: 🐳 Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 🔨 Build Docker Image (No Push)
+        uses: docker/build-push-action@v5
+        with:
+          context: migration_to_firestore
+          file: migration_to_firestore/Dockerfile
+          push: false
+          tags: migration-tool:ci-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ─────────────────────────────────────────────
+  # JOB 4: Security Audit
+  # ─────────────────────────────────────────────
+  security-audit:
+    name: Dependency Security Audit
+    runs-on: ubuntu-latest
+    needs: quality-gate
+
+    steps:
+      - name: 📦 Checkout Code
+        uses: actions/checkout@v4
+
+      - name: 🟢 Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: migration_to_firestore/package-lock.json
+
+      - name: 📥 Install Dependencies
+        run: npm ci
+
+      - name: 🔒 Run Security Audit
+        run: npm audit --audit-level=high
+        continue-on-error: true  # Warn but don't block on third-party advisories
