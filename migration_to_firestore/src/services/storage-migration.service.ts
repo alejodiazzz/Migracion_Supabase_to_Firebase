@@ -1,6 +1,6 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import * as crypto from 'crypto';
-import * as pLimit from 'p-limit';
+import pLimit from 'p-limit';
 import { firebaseAdapter } from '../adapters/firebase.adapter';
 import { checkpointRepository } from '../repositories/checkpoint.repository';
 import { logger, MigrationMonitor } from '../observability/logger';
@@ -130,7 +130,7 @@ export class StorageMigrationService {
       const md5 = crypto.createHash('md5').update(buffer).digest('base64');
 
       // 5. Upload to Firebase Storage
-      const contentType = fileMetadata.mimetype || 'application/octet-stream';
+      const contentType = (fileMetadata as any).mimetype || (fileMetadata as any).metadata?.mimetype || 'application/octet-stream';
       await destinationFile.save(buffer, {
         metadata: {
           contentType: contentType,
